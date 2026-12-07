@@ -1,22 +1,22 @@
 import { useCallback, useSyncExternalStore } from "react"
 
-import { DEFAULT_MODEL_ID } from "@/lib/default-models"
+import { DEFAULT_MODEL_IDS } from "@/lib/default-models"
+import type { Policy } from "@/lib/verdict"
 
-export interface Settings {
-  /** Scores at/above this on a "flag" label are highlighted as a hit. */
-  flagThreshold: number
-  /** Comma-separated labels treated as positive/unsafe classes. */
-  flagLabels: string
-  /** Models preselected for a new chat. */
+export interface Settings extends Policy {
+  /** Blur images that failed verification until clicked. */
+  blurFailed: boolean
+  /** Checks preselected for a new verification. */
   defaultModelIds: string[]
 }
 
+// Pre-rename key, kept so existing settings survive.
 const KEY = "owc.settings"
 const DEFAULTS: Settings = {
-  flagThreshold: 0.5,
-  flagLabels:
-    "nsfw, porn, hentai, sexy, toxic, severe_toxic, obscene, threat, insult, identity_hate, negative",
-  defaultModelIds: [DEFAULT_MODEL_ID],
+  failThreshold: 0.5,
+  reviewThreshold: 0.25,
+  blurFailed: true,
+  defaultModelIds: DEFAULT_MODEL_IDS,
 }
 
 const listeners = new Set<() => void>()
@@ -26,9 +26,16 @@ function read(): Settings {
   if (cache) return cache
   try {
     const raw = localStorage.getItem(KEY)
+    const stored = (raw ? JSON.parse(raw) : {}) as Partial<Settings> & {
+      flagThreshold?: number
+    }
     cache = {
       ...DEFAULTS,
-      ...(raw ? (JSON.parse(raw) as Partial<Settings>) : {}),
+      // v1 called the fail threshold "flagThreshold".
+      ...(stored.flagThreshold !== undefined
+        ? { failThreshold: stored.flagThreshold }
+        : {}),
+      ...stored,
     }
   } catch {
     cache = DEFAULTS
@@ -58,24 +65,4 @@ export function useSettings() {
     []
   )
   return [settings, update] as const
-}
-
-export function parseFlagLabels(flagLabels: string): Set<string> {
-  return new Set(
-    flagLabels
-      .split(",")
-      .map((l) => l.trim().toLowerCase())
-      .filter(Boolean)
-  )
-}
-
-export function isFlagged(
-  label: string,
-  score: number,
-  settings: Pick<Settings, "flagLabels" | "flagThreshold">
-) {
-  return (
-    score >= settings.flagThreshold &&
-    parseFlagLabels(settings.flagLabels).has(label.toLowerCase())
-  )
 }

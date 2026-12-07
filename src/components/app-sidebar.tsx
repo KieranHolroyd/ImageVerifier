@@ -2,11 +2,11 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import {
   BoxesIcon,
   FlaskConicalIcon,
-  MessageSquareIcon,
+  ImagesIcon,
   MoreHorizontalIcon,
   ScanSearchIcon,
   SettingsIcon,
-  SquarePenIcon,
+  ShieldCheckIcon,
   Trash2Icon,
 } from "lucide-react"
 import { useMemo } from "react"
@@ -39,8 +39,8 @@ import type { Chat } from "@/lib/types"
 
 const NAV = [
   { to: "/models", label: "Models", icon: BoxesIcon },
-  { to: "/batch", label: "Batch eval", icon: FlaskConicalIcon },
-  { to: "/settings", label: "Settings", icon: SettingsIcon },
+  { to: "/batch", label: "Evaluate", icon: FlaskConicalIcon },
+  { to: "/settings", label: "Policy & settings", icon: SettingsIcon },
 ] as const
 
 export function AppSidebar() {
@@ -70,12 +70,12 @@ export function AppSidebar() {
             <SidebarMenuButton size="lg" asChild>
               <Link to="/">
                 <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                  <ScanSearchIcon className="size-4" />
+                  <ShieldCheckIcon className="size-4" />
                 </div>
                 <div className="grid flex-1 text-left leading-tight">
-                  <span className="truncate font-semibold">Classifier UI</span>
+                  <span className="truncate font-semibold">Image Verifier</span>
                   <span className="truncate text-xs text-muted-foreground">
-                    Local ONNX model testing
+                    On-device image verification
                   </span>
                 </div>
               </Link>
@@ -84,12 +84,12 @@ export function AppSidebar() {
           <SidebarMenuItem>
             <SidebarMenuButton
               asChild
-              tooltip="New chat"
+              tooltip="New verification"
               isActive={pathname === "/"}
             >
               <Link to="/">
-                <SquarePenIcon />
-                <span>New chat</span>
+                <ScanSearchIcon />
+                <span>New verification</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
@@ -113,7 +113,7 @@ export function AppSidebar() {
       <SidebarContent className="group-data-[collapsible=icon]:hidden">
         {groups.length === 0 && (
           <p className="px-4 py-2 text-xs text-muted-foreground">
-            No chats yet. Drop an image or type some text to start.
+            No verifications yet. Drop an image to start.
           </p>
         )}
         {groups.map(([label, items]) => (
@@ -128,7 +128,7 @@ export function AppSidebar() {
                       isActive={pathname === `/c/${chat.id}`}
                     >
                       <Link to="/c/$chatId" params={{ chatId: chat.id }}>
-                        <MessageSquareIcon />
+                        <ImagesIcon />
                         <span>{chat.title}</span>
                       </Link>
                     </SidebarMenuButton>
@@ -136,7 +136,7 @@ export function AppSidebar() {
                       <DropdownMenuTrigger asChild>
                         <SidebarMenuAction showOnHover>
                           <MoreHorizontalIcon />
-                          <span className="sr-only">Chat actions</span>
+                          <span className="sr-only">Verification actions</span>
                         </SidebarMenuAction>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent side="right" align="start">

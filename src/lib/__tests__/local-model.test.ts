@@ -26,13 +26,11 @@ describe("normalizePaths", () => {
 })
 
 describe("taskFromArchitectures", () => {
-  it("detects image and text classifiers", () => {
+  it("accepts image classifiers only", () => {
     expect(taskFromArchitectures(["ViTForImageClassification"])).toBe(
       "image-classification"
     )
-    expect(taskFromArchitectures(["BertForSequenceClassification"])).toBe(
-      "text-classification"
-    )
+    expect(taskFromArchitectures(["BertForSequenceClassification"])).toBeNull()
     expect(taskFromArchitectures(["GPT2LMHeadModel"])).toBeNull()
   })
 })

@@ -3,6 +3,7 @@ import { useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { CATEGORY_META } from "@/components/verify/verdict"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -27,6 +28,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { newId, saveLocalModel } from "@/lib/db"
 import { DTYPE_LABELS, preferredDtype } from "@/lib/dtypes"
 import { formatBytes } from "@/lib/format"
+import { guessCategory, guessFailLabels } from "@/lib/verdict"
 import { analyzeLocalModel, type LocalModelAnalysis } from "@/lib/local-model"
 import type { ModelDtype } from "@/lib/types"
 
@@ -59,12 +61,16 @@ export function ImportLocalModelDialog() {
   async function save() {
     if (!analysis?.task) return
     setBusy(true)
+    const failLabels = guessFailLabels(analysis.labels)
     try {
       await saveLocalModel(
         {
           id: newId(),
           name: name.trim() || analysis.folderName,
           task: analysis.task,
+          ...(failLabels.length
+            ? { failLabels, category: guessCategory(failLabels) }
+            : {}),
           source: { kind: "local", folderName: analysis.folderName },
           dtype,
           device: "wasm",
@@ -141,7 +147,11 @@ export function ImportLocalModelDialog() {
           <FieldGroup>
             <div className="flex flex-wrap gap-1.5">
               <Badge variant="secondary">
-                {analysis.task ?? "unknown task"}
+                {analysis.task
+                  ? CATEGORY_META[
+                      guessCategory(guessFailLabels(analysis.labels))
+                    ].label
+                  : "unsupported model"}
               </Badge>
               <Badge variant="outline">{analysis.files.length} files</Badge>
               <Badge variant="outline">{formatBytes(totalBytes)}</Badge>

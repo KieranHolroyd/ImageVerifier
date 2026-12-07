@@ -56,3 +56,21 @@ export function detectDtypes(paths: string[]): ModelDtype[] {
 export function preferredDtype(available: ModelDtype[]): ModelDtype {
   return available[0] ?? "fp32"
 }
+
+/**
+ * 8-bit graphs use dynamic quantization (DynamicQuantizeLinear/MatMulInteger),
+ * which ONNX Runtime's WebGPU backend has no kernels for: those nodes fall back
+ * to the CPU and the GPU round-trips make it slower than plain WASM.
+ */
+const CPU_ONLY_ON_WEBGPU = new Set<ModelDtype>(["int8", "uint8", "q8"])
+
+export function slowOnWebGpu(dtype: ModelDtype): boolean {
+  return CPU_ONLY_ON_WEBGPU.has(dtype)
+}
+
+/** Best dtype to run on WebGPU out of what the model ships. */
+export function webGpuDtype(available: ModelDtype[]): ModelDtype | undefined {
+  return (["fp16", "fp32", "q4f16", "q4"] as const).find((d) =>
+    available.includes(d)
+  )
+}

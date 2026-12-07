@@ -55,9 +55,7 @@ export function taskFromArchitectures(
   architectures: string[] | undefined
 ): ModelTask | null {
   const arch = architectures?.[0] ?? ""
-  if (/ForImageClassification$/.test(arch)) return "image-classification"
-  if (/ForSequenceClassification$/.test(arch)) return "text-classification"
-  return null
+  return /ForImageClassification$/.test(arch) ? "image-classification" : null
 }
 
 export async function analyzeLocalModel(
@@ -91,7 +89,7 @@ export async function analyzeLocalModel(
   const task = taskFromArchitectures(config.architectures)
   if (configFile && !task)
     errors.push(
-      `Unsupported architecture "${config.architectures?.[0] ?? "unknown"}". Supported: *ForImageClassification, *ForSequenceClassification.`
+      `Unsupported architecture "${config.architectures?.[0] ?? "unknown"}". Only image classifiers (*ForImageClassification) can verify images.`
     )
 
   if (
@@ -101,8 +99,6 @@ export async function analyzeLocalModel(
     warnings.push(
       "preprocessor_config.json not found; image preprocessing may fail."
     )
-  if (task === "text-classification" && !byPath.has("tokenizer.json"))
-    warnings.push("tokenizer.json not found; tokenization may fail.")
 
   const labels = Object.entries(config.id2label ?? {})
     .sort(([a], [b]) => Number(a) - Number(b))

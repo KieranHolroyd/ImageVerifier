@@ -21,19 +21,16 @@ function chunk(type: string, data: Buffer) {
   return Buffer.concat([len, body, crc])
 }
 
-/** A deterministic RGB gradient ("sky over grass") PNG, so tests need no fixtures. */
-export function gradientPng(width = 256, height = 256): Buffer {
+function encodePng(
+  width: number,
+  height: number,
+  pixel: (x: number, y: number) => [number, number, number]
+): Buffer {
   const raw = Buffer.alloc((width * 3 + 1) * height)
   for (let y = 0; y < height; y++) {
     const row = y * (width * 3 + 1)
     raw[row] = 0 // filter: none
-    for (let x = 0; x < width; x++) {
-      const i = row + 1 + x * 3
-      const sky = y < height * 0.6
-      raw[i] = sky ? 90 + (y / height) * 80 : 40
-      raw[i + 1] = sky ? 150 + (y / height) * 60 : 120 + (x / width) * 60
-      raw[i + 2] = sky ? 230 : 50
-    }
+    for (let x = 0; x < width; x++) raw.set(pixel(x, y), row + 1 + x * 3)
   }
   const ihdr = Buffer.alloc(13)
   ihdr.writeUInt32BE(width, 0)
@@ -46,4 +43,21 @@ export function gradientPng(width = 256, height = 256): Buffer {
     chunk("IDAT", deflateSync(raw)),
     chunk("IEND", Buffer.alloc(0)),
   ])
+}
+
+/** A deterministic RGB gradient ("sky over grass") PNG, so tests need no fixtures. */
+export function gradientPng(width = 256, height = 256): Buffer {
+  return encodePng(width, height, (x, y) => {
+    const sky = y < height * 0.6
+    return sky
+      ? [90 + (y / height) * 80, 150 + (y / height) * 60, 230]
+      : [40, 120 + (x / width) * 60, 50]
+  })
+}
+
+/** Deterministic colour noise: scores very differently from the gradient. */
+export function noisePng(width = 256, height = 256): Buffer {
+  let seed = 42
+  const next = () => (seed = (seed * 1103515245 + 12345) >>> 0) >>> 24
+  return encodePng(width, height, () => [next(), next(), next()])
 }

@@ -14,6 +14,7 @@ import {
   type WorkerModelSpec,
   type WorkerRequest,
 } from "@/inference/protocol"
+import { assertDecoded } from "@/lib/decode"
 import { db } from "@/lib/db"
 
 declare const self: DedicatedWorkerGlobalScope
@@ -60,6 +61,31 @@ function configureFor(spec: WorkerModelSpec) {
   env.useBrowserCache = !spec.local
 }
 
+type GpuNavigator = WorkerNavigator & {
+  gpu?: { requestAdapter(opts?: object): Promise<object | null> }
+}
+
+/**
+ * `navigator.gpu` exists in every Chromium build, but on Linux the adapter
+ * request resolves to null unless WebGPU and Vulkan are enabled. Check up
+ * front so the user gets an actionable error instead of an ORT stack trace.
+ */
+async function ensureWebGpu() {
+  const gpu = (navigator as GpuNavigator).gpu
+  const adapter = await gpu
+    ?.requestAdapter({ powerPreference: "high-performance" })
+    .catch(() => null)
+  if (adapter) return
+  const linux = /linux/i.test(navigator.userAgent)
+  throw new Error(
+    !gpu
+      ? "WebGPU is not supported in this browser. Switch the model to WASM."
+      : linux
+        ? "No WebGPU adapter. On Linux, enable chrome://flags/#enable-unsafe-webgpu and #enable-vulkan, or use the desktop app."
+        : "No WebGPU adapter (GPU blocklisted or unavailable). Switch the model to WASM."
+  )
+}
+
 function loadPipeline(spec: WorkerModelSpec): Promise<Classifier> {
   const existing = pipelines.get(spec.key)
   if (existing) return existing
@@ -69,10 +95,7 @@ function loadPipeline(spec: WorkerModelSpec): Promise<Classifier> {
   configureFor(spec)
 
   const promise = (async () => {
-    if (spec.device === "webgpu" && !("gpu" in navigator))
-      throw new Error(
-        "WebGPU is not available in this browser. Switch the model to WASM."
-      )
+    if (spec.device === "webgpu") await ensureWebGpu()
     const classifier = (await pipeline(spec.task, spec.ref, {
       dtype: spec.dtype,
       device: spec.device,
@@ -129,8 +152,8 @@ async function classify(
   const classifier = await loadPipeline(spec)
   const loadMs = wasLoaded ? null : performance.now() - loadStart
 
-  const value =
-    input.kind === "image" ? await RawImage.fromBlob(input.blob) : input.text
+  const value = await RawImage.fromBlob(input.blob)
+  assertDecoded(value.data)
   const started = performance.now()
   const raw = await classifier(value, { top_k: spec.topK })
   const inferenceMs = performance.now() - started
@@ -160,6 +183,10 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   try {
     switch (req.type) {
       case "init": {
+        // The Cache API only accepts http(s) requests, so under Electron's
+        // app:// scheme every attempt to cache the ORT binaries just warns.
+        // They are bundled with the app anyway.
+        if (!self.location.protocol.startsWith("http")) env.useWasmCache = false
         const wasm = env.backends.onnx.wasm
         if (wasm) {
           wasm.wasmPaths = {

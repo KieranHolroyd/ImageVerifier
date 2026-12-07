@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router"
 
 import { AppSidebar } from "@/components/app-sidebar"
+import { WindowDrop } from "@/components/verify/window-drop"
 import { Button } from "@/components/ui/button"
 import {
   Empty,
@@ -30,6 +31,7 @@ function RootLayout() {
       <SidebarInset className="h-svh overflow-hidden">
         <Outlet />
       </SidebarInset>
+      <WindowDrop />
     </SidebarProvider>
   )
 }
@@ -39,11 +41,13 @@ function NotFound() {
     <Empty className="h-full">
       <EmptyHeader>
         <EmptyTitle>Not found</EmptyTitle>
-        <EmptyDescription>This page or chat doesn't exist.</EmptyDescription>
+        <EmptyDescription>
+          This page or verification doesn't exist.
+        </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Button asChild>
-          <Link to="/">Start a new chat</Link>
+          <Link to="/">Start a new verification</Link>
         </Button>
       </EmptyContent>
     </Empty>

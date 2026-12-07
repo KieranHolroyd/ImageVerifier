@@ -3,13 +3,12 @@ import { CircleIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { useModelStatus } from "@/inference/client"
-import { specFor } from "@/inference/protocol"
 import { cn } from "@/lib/utils"
 import { formatBytes, formatMs } from "@/lib/format"
 import type { ModelConfig } from "@/lib/types"
 
 export function ModelStatusDot({ model }: { model: ModelConfig }) {
-  const status = useModelStatus(specFor(model).key)
+  const status = useModelStatus(model)
   return (
     <CircleIcon
       aria-label={status.state}
@@ -25,7 +24,7 @@ export function ModelStatusDot({ model }: { model: ModelConfig }) {
 }
 
 export function ModelStatusBadge({ model }: { model: ModelConfig }) {
-  const status = useModelStatus(specFor(model).key)
+  const status = useModelStatus(model)
   switch (status.state) {
     case "ready":
       return (

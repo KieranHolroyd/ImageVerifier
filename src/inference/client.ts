@@ -1,13 +1,19 @@
 import { useSyncExternalStore } from "react"
 
-import type {
-  ClassifyOutput,
-  ModelLoadState,
-  WorkerEvent,
-  WorkerInput,
-  WorkerModelSpec,
-  WorkerRequest,
+import { apiImage, classifyWithApi } from "@/inference/api-client"
+import {
+  modelKey,
+  runtimeOf,
+  specFor,
+  type ClassifyOutput,
+  type ModelLoadState,
+  type WorkerEvent,
+  type WorkerInput,
+  type WorkerModelSpec,
+  type WorkerRequest,
 } from "@/inference/protocol"
+import type { PythonEvent, PythonResponse } from "@/lib/desktop-api"
+import type { LabelScore, ModelConfig } from "@/lib/types"
 
 export interface ModelRuntimeStatus {
   state: ModelLoadState
@@ -29,7 +35,32 @@ const IDLE: ModelRuntimeStatus = {
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void }
 
-/** Distributes a request over the worker and tracks per-model load status. */
+const MISSING_PREFIX = "Needs Python packages: "
+
+/** Packages a failed Python load reported missing (from its error text). */
+export function missingPackagesFrom(error: string | undefined): string[] {
+  const line = error?.split("\n").find((l) => l.startsWith(MISSING_PREFIX))
+  return line
+    ? line
+        .slice(MISSING_PREFIX.length)
+        .split(",")
+        .map((p) => p.trim())
+        .filter(Boolean)
+    : []
+}
+
+function pythonError(r: PythonResponse): string {
+  const message = r.error ?? "Python runtime error"
+  return r.missing?.length
+    ? `${message}\n${MISSING_PREFIX}${r.missing.join(", ")}`
+    : message
+}
+
+/**
+ * Runs detectors wherever they live: ONNX models in the inference worker,
+ * PyTorch models in the desktop app's Python runtime, and external APIs.
+ * Tracks per-model load status for all of them.
+ */
 class InferenceClient {
   private worker: Worker | null = null
   private nextId = 1
@@ -37,6 +68,9 @@ class InferenceClient {
   private statuses = new Map<string, ModelRuntimeStatus>()
   private listeners = new Set<() => void>()
   private ready: Promise<{ crossOriginIsolated: boolean }> | null = null
+  private pyLoaded = new Set<string>()
+  private pyLoading = new Map<string, Promise<number>>()
+  private pyListening = false
 
   private ensureWorker() {
     if (this.worker) return this.ready!
@@ -121,28 +155,176 @@ class InferenceClient {
     return this.ensureWorker()
   }
 
-  async load(spec: WorkerModelSpec) {
-    await this.ensureWorker()
-    await this.send({ type: "load", id: 0, spec })
+  // ── Python runtime ──────────────────────────────────────────────────────
+
+  private python() {
+    const desktop = window.desktop
+    if (!desktop)
+      throw new Error(
+        "PyTorch models run in the desktop app's Python runtime. Use the desktop app, or pick a model with ONNX weights."
+      )
+    if (!this.pyListening) {
+      this.pyListening = true
+      desktop.python.onEvent((e) => this.onPythonEvent(e))
+    }
+    return desktop.python
+  }
+
+  private onPythonEvent(event: PythonEvent) {
+    if (event.event === "progress") {
+      const prev = this.getStatus(event.key)
+      if (prev.state !== "loading") return
+      this.setStatus(event.key, {
+        ...prev,
+        progress: event.total ? (event.loaded / event.total) * 100 : 0,
+        loaded: event.loaded,
+        total: event.total,
+      })
+    } else if (event.event === "status" && event.status.state !== "running") {
+      // The sidecar stopped: everything it had loaded is gone.
+      for (const key of this.pyLoaded) this.setStatus(key, IDLE)
+      this.pyLoaded.clear()
+    }
+  }
+
+  /** Load a Python model; resolves to the load time (0 if already loaded). */
+  private pyLoad(model: ModelConfig): Promise<number> {
+    const key = modelKey(model)
+    if (this.pyLoaded.has(key)) return Promise.resolve(0)
+    const inflight = this.pyLoading.get(key)
+    if (inflight) return inflight
+    const python = this.python()
+    if (model.source.kind !== "hub")
+      return Promise.reject(
+        new Error("Only Hugging Face repos run in the Python runtime")
+      )
+    const { repo, revision } = model.source
+    const load = (async () => {
+      this.setStatus(key, { ...IDLE, state: "loading" })
+      const started = performance.now()
+      const r = await python.request({
+        type: "load",
+        key,
+        repo,
+        revision,
+        device: model.device === "cpu" ? "cpu" : "gpu",
+        dtype: model.dtype === "fp32" ? "fp32" : "fp16",
+        trustRemoteCode: !!model.trustRemoteCode,
+      })
+      if (!r.ok) {
+        const error = pythonError(r)
+        this.setStatus(key, { ...IDLE, state: "error", error })
+        throw new Error(error)
+      }
+      const loadMs = performance.now() - started
+      this.pyLoaded.add(key)
+      this.setStatus(key, { ...IDLE, state: "ready", progress: 100, loadMs })
+      return loadMs
+    })()
+    this.pyLoading.set(key, load)
+    void load.catch(() => {}).finally(() => this.pyLoading.delete(key))
+    return load
+  }
+
+  private async pyClassify(
+    model: ModelConfig,
+    input: WorkerInput
+  ): Promise<ClassifyOutput> {
+    const loadMs = await this.pyLoad(model)
+    const key = modelKey(model)
+    const { base64 } = await apiImage(input.blob, "image")
+    const request = () =>
+      this.python().request<{ labels: LabelScore[]; inferenceMs: number }>({
+        type: "classify",
+        key,
+        image: base64,
+        topK: model.topK,
+      })
+    let r = await request()
+    if (!r.ok && /not loaded/i.test(r.error ?? "")) {
+      // The runtime restarted since we loaded it.
+      this.pyLoaded.delete(key)
+      await this.pyLoad(model)
+      r = await request()
+    }
+    if (!r.ok || !r.data) throw new Error(pythonError(r))
+    return {
+      labels: r.data.labels,
+      inferenceMs: r.data.inferenceMs,
+      loadMs: loadMs || null,
+    }
+  }
+
+  // ── public API, by model ────────────────────────────────────────────────
+
+  async load(model: ModelConfig) {
+    switch (runtimeOf(model)) {
+      case "python":
+        await this.pyLoad(model)
+        return
+      case "api":
+        return
+      default:
+        await this.ensureWorker()
+        await this.send({ type: "load", id: 0, spec: specFor(model) })
+    }
   }
 
   async classify(
-    spec: WorkerModelSpec,
-    input: WorkerInput
+    model: ModelConfig,
+    input: WorkerInput & { name?: string }
   ): Promise<ClassifyOutput> {
-    await this.ensureWorker()
-    return this.send<ClassifyOutput>({ type: "classify", id: 0, spec, input })
+    switch (runtimeOf(model)) {
+      case "python":
+        return this.pyClassify(model, input)
+      case "api":
+        return classifyWithApi(model, input.blob, input.name ?? "image")
+      default: {
+        await this.ensureWorker()
+        const spec: WorkerModelSpec = specFor(model)
+        return this.send<ClassifyOutput>({
+          type: "classify",
+          id: 0,
+          spec,
+          input: { kind: "image", blob: input.blob },
+        })
+      }
+    }
   }
 
-  async unload(key?: string) {
-    if (!this.worker) return
-    await this.send({ type: "unload", id: 0, key })
+  /** Free one model, or every model in every runtime. */
+  async unload(model?: ModelConfig) {
+    if (!model) {
+      if (this.worker) await this.send({ type: "unload", id: 0 })
+      if (window.desktop && this.pyLoaded.size) {
+        await window.desktop.python.request({ type: "unload" })
+        for (const key of this.pyLoaded) this.setStatus(key, IDLE)
+        this.pyLoaded.clear()
+      }
+      return
+    }
+    const key = modelKey(model)
+    switch (runtimeOf(model)) {
+      case "python":
+        if (this.pyLoaded.delete(key)) {
+          await this.python().request({ type: "unload", key })
+          this.setStatus(key, IDLE)
+        }
+        return
+      case "api":
+        return
+      default:
+        if (this.worker) await this.send({ type: "unload", id: 0, key })
+    }
   }
 }
 
 export const inference = new InferenceClient()
 
-export function useModelStatus(key: string | undefined): ModelRuntimeStatus {
+export function useModelStatus(
+  model: ModelConfig | undefined
+): ModelRuntimeStatus {
+  const key = model ? modelKey(model) : undefined
   return useSyncExternalStore(inference.subscribe, () =>
     key ? inference.getStatus(key) : IDLE
   )

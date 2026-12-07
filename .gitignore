@@ -29,7 +29,15 @@ release
 
 # Playwright
 test-results
+.e2e-profiles
 playwright-report
 
 # Packaging
 builder-debug.yml
+
+# TanStack Router plugin temp files
+.tanstack
+
+# Python
+__pycache__/
+*.pyc

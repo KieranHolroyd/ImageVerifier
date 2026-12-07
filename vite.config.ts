@@ -57,8 +57,13 @@ function onnxRuntimeAssets(): Plugin {
   }
 }
 
+const { version } = JSON.parse(readFileSync("package.json", "utf8")) as {
+  version: string
+}
+
 // https://vite.dev/config/
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(version) },
   // Relative base: the same build runs from GitHub Pages sub-paths and Electron.
   base: "./",
   plugins: [

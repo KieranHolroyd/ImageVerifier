@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 import {
   DownloadIcon,
-  FileTextIcon,
   FlaskConicalIcon,
   FolderOpenIcon,
   ImagesIcon,
@@ -27,7 +26,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Progress } from "@/components/ui/progress"
 import {
   Select,
@@ -38,32 +37,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { CATEGORY_META, CATEGORY_ORDER } from "@/components/verify/verdict"
 import { useModels } from "@/hooks/use-data"
 import { useModelLabels } from "@/hooks/use-model-labels"
 import { inference } from "@/inference/client"
-import { specFor } from "@/inference/protocol"
-import { imageItems, parseTextDataset, type BatchItem } from "@/lib/batch-input"
+import { imageItems, type BatchItem } from "@/lib/batch-input"
 import { formatMs, formatPercent } from "@/lib/format"
-import {
-  expectedFromPath,
-  normalizeLabel,
-  summarize,
-  toCsv,
-  type EvalRow,
-} from "@/lib/metrics"
+import { expectedFromPath, summarize, toCsv, type EvalRow } from "@/lib/metrics"
+import { downloadText } from "@/lib/report"
 import { cn } from "@/lib/utils"
+import { categoryOf } from "@/lib/verdict"
 
 export const Route = createFileRoute("/batch")({ component: BatchPage })
-
-function resolveExpected(item: BatchItem, labels: string[]): string | null {
-  if (item.label !== undefined) {
-    return (
-      labels.find((l) => normalizeLabel(l) === normalizeLabel(item.label!)) ??
-      item.label
-    )
-  }
-  return expectedFromPath(item.name, labels)
-}
 
 function BatchPage() {
   const models = useModels()
@@ -76,20 +61,15 @@ function BatchPage() {
   const stop = useRef(false)
   const folderInput = useRef<HTMLInputElement>(null)
   const filesInput = useRef<HTMLInputElement>(null)
-  const textInput = useRef<HTMLInputElement>(null)
 
-  const isImageModel = model?.task === "image-classification"
   const modelLabels = useMemo(() => labels.data ?? [], [labels.data])
 
   const rows: EvalRow[] = useMemo(
     () =>
       items.map((item) => ({
         id: item.id,
-        name:
-          item.input.kind === "text"
-            ? `${item.name} ${item.input.text}`
-            : item.name,
-        expected: resolveExpected(item, modelLabels),
+        name: item.name,
+        expected: expectedFromPath(item.name, modelLabels),
         predicted: null,
         score: null,
         labels: [],
@@ -108,19 +88,17 @@ function BatchPage() {
 
   async function run() {
     if (!model) return
-    const spec = specFor(model)
     setResults({})
     setRunning(true)
     stop.current = false
     for (const item of items) {
       if (stop.current) break
       try {
-        const out = await inference.classify(
-          spec,
-          item.input.kind === "image"
-            ? { kind: "image", blob: item.input.blob }
-            : { kind: "text", text: item.input.text }
-        )
+        const out = await inference.classify(model, {
+          kind: "image",
+          blob: item.input.blob,
+          name: item.input.name,
+        })
         const top = out.labels[0]
         setResults((r) => ({
           ...r,
@@ -144,15 +122,11 @@ function BatchPage() {
   }
 
   function exportCsv() {
-    const blob = new Blob([toCsv(rows)], { type: "text/csv" })
-    const a = document.createElement("a")
-    a.href = URL.createObjectURL(blob)
-    a.download = `${model?.name ?? "batch"}-results.csv`.replace(
-      /[^\w.-]+/g,
-      "_"
+    downloadText(
+      toCsv(rows),
+      `${model?.name ?? "evaluation"}-results.csv`,
+      "text/csv"
     )
-    a.click()
-    URL.revokeObjectURL(a.href)
   }
 
   const progress = items.length
@@ -174,18 +148,19 @@ function BatchPage() {
           </Button>
         }
       >
-        <h1 className="font-medium">Batch evaluation</h1>
+        <h1 className="font-medium">Evaluate a model</h1>
       </PageHeader>
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8">
           <Card>
             <CardHeader>
-              <CardTitle>Dataset</CardTitle>
+              <CardTitle>Labelled image set</CardTitle>
               <CardDescription>
-                Pick a folder whose sub-folders are named after labels (e.g.{" "}
-                <code>dataset/nsfw/*.jpg</code>,{" "}
+                Measure how well a detector performs before you rely on it. Pick
+                a folder whose sub-folders are named after the model's labels
+                (e.g. <code>dataset/nsfw/*.jpg</code>,{" "}
                 <code>dataset/normal/*.jpg</code>) to get accuracy, per-label
-                precision/recall and a confusion matrix. Unlabelled files still
+                precision/recall and a confusion matrix. Unlabelled images still
                 get predictions and latency stats.
               </CardDescription>
             </CardHeader>
@@ -205,22 +180,24 @@ function BatchPage() {
                       <SelectValue placeholder="Select a model" />
                     </SelectTrigger>
                     <SelectContent>
-                      {(
-                        ["image-classification", "text-classification"] as const
-                      ).map((task) => (
-                        <SelectGroup key={task}>
-                          <SelectLabel>
-                            {task === "image-classification" ? "Image" : "Text"}
-                          </SelectLabel>
-                          {models
-                            .filter((m) => m.task === task)
-                            .map((m) => (
+                      {CATEGORY_ORDER.map((category) => {
+                        const items = models.filter(
+                          (m) => categoryOf(m) === category
+                        )
+                        if (items.length === 0) return null
+                        return (
+                          <SelectGroup key={category}>
+                            <SelectLabel>
+                              {CATEGORY_META[category].label}
+                            </SelectLabel>
+                            {items.map((m) => (
                               <SelectItem key={m.id} value={m.id}>
                                 {m.name}
                               </SelectItem>
                             ))}
-                        </SelectGroup>
-                      ))}
+                          </SelectGroup>
+                        )
+                      })}
                     </SelectContent>
                   </Select>
                 </Field>
@@ -246,47 +223,22 @@ function BatchPage() {
                     e.target.value = ""
                   }}
                 />
-                <input
-                  ref={textInput}
-                  type="file"
-                  hidden
-                  accept=".txt,.jsonl,.csv,text/plain"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0]
-                    e.target.value = ""
-                    if (file)
-                      load(parseTextDataset(file.name, await file.text()))
-                  }}
-                />
-                {isImageModel ? (
-                  <>
-                    <Button
-                      variant="outline"
-                      disabled={running}
-                      onClick={() => folderInput.current?.click()}
-                    >
-                      <FolderOpenIcon />
-                      Choose folder
-                    </Button>
-                    <Button
-                      variant="outline"
-                      disabled={running}
-                      onClick={() => filesInput.current?.click()}
-                    >
-                      <ImagesIcon />
-                      Choose images
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    variant="outline"
-                    disabled={running}
-                    onClick={() => textInput.current?.click()}
-                  >
-                    <FileTextIcon />
-                    Choose .txt / .jsonl
-                  </Button>
-                )}
+                <Button
+                  variant="outline"
+                  disabled={running}
+                  onClick={() => folderInput.current?.click()}
+                >
+                  <FolderOpenIcon />
+                  Choose folder
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={running}
+                  onClick={() => filesInput.current?.click()}
+                >
+                  <ImagesIcon />
+                  Choose images
+                </Button>
                 <div className="ml-auto flex gap-2">
                   {running ? (
                     <Button
@@ -298,26 +250,15 @@ function BatchPage() {
                     </Button>
                   ) : (
                     <Button
-                      disabled={
-                        !model ||
-                        items.length === 0 ||
-                        items[0].input.kind !==
-                          (isImageModel ? "image" : "text")
-                      }
+                      disabled={!model || items.length === 0}
                       onClick={() => void run()}
                     >
                       <PlayIcon />
-                      Run {items.length ? `${items.length} inputs` : ""}
+                      Run {items.length ? `${items.length} images` : ""}
                     </Button>
                   )}
                 </div>
               </div>
-              {!isImageModel && (
-                <FieldDescription>
-                  Text datasets: one sample per line, or JSONL rows like{" "}
-                  <code>{`{"text": "…", "label": "toxic"}`}</code>.
-                </FieldDescription>
-              )}
               {items.length > 0 && (
                 <div className="flex flex-col gap-1.5">
                   <div className="flex justify-between text-xs text-muted-foreground">

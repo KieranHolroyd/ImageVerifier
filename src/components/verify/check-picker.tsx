@@ -2,13 +2,13 @@ import { useNavigate } from "@tanstack/react-router"
 import {
   CheckIcon,
   ChevronDownIcon,
-  ImageIcon,
+  ListChecksIcon,
   PlusIcon,
-  TypeIcon,
 } from "lucide-react"
 import { useState } from "react"
 
 import { ModelStatusDot } from "@/components/models/model-status"
+import { CATEGORY_META, CATEGORY_ORDER } from "@/components/verify/verdict"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -27,24 +27,15 @@ import {
 } from "@/components/ui/popover"
 import { useModels } from "@/hooks/use-data"
 import { cn } from "@/lib/utils"
-import type { ModelTask } from "@/lib/types"
+import { categoryOf } from "@/lib/verdict"
 
-const TASK_GROUPS: {
-  task: ModelTask
-  label: string
-  icon: typeof ImageIcon
-}[] = [
-  { task: "image-classification", label: "Image classifiers", icon: ImageIcon },
-  { task: "text-classification", label: "Text classifiers", icon: TypeIcon },
-]
-
-interface ModelPickerProps {
+interface CheckPickerProps {
   value: string[]
   onChange: (ids: string[]) => void
 }
 
-/** OpenWebUI-style model selector: pick one or more models to compare side by side. */
-export function ModelPicker({ value, onChange }: ModelPickerProps) {
+/** Pick which detectors (verification models) run on every image. */
+export function CheckPicker({ value, onChange }: CheckPickerProps) {
   const models = useModels()
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
@@ -62,36 +53,39 @@ export function ModelPicker({ value, onChange }: ModelPickerProps) {
           variant="ghost"
           size="lg"
           className="max-w-full justify-start gap-2 px-2 text-base font-medium"
-          aria-label="Select models"
+          aria-label="Select detectors"
         >
+          <ListChecksIcon className="text-muted-foreground" />
           <span className="truncate">
             {selected.length === 0
-              ? "Select a model"
+              ? "Select detectors"
               : selected.length === 1
                 ? selected[0].name
-                : `${selected[0].name} +${selected.length - 1}`}
+                : `${selected.length} detectors`}
           </span>
           {selected.length > 1 && (
-            <Badge variant="secondary" className="shrink-0">
-              Compare {selected.length}
-            </Badge>
+            <span className="hidden truncate text-sm font-normal text-muted-foreground sm:inline">
+              {selected.map((m) => m.name).join(" · ")}
+            </span>
           )}
           <ChevronDownIcon className="shrink-0 text-muted-foreground" />
         </Button>
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-[min(26rem,calc(100vw-2rem))] p-0"
+        className="w-[min(28rem,calc(100vw-2rem))] p-0"
       >
         <Command>
-          <CommandInput placeholder="Search models…" />
+          <CommandInput placeholder="Search detectors…" />
           <CommandList>
             <CommandEmpty>No models found.</CommandEmpty>
-            {TASK_GROUPS.map(({ task, label, icon: Icon }) => {
-              const items = models.filter((m) => m.task === task)
+            {CATEGORY_ORDER.map((category) => {
+              const items = models.filter((m) => categoryOf(m) === category)
               if (items.length === 0) return null
+              const meta = CATEGORY_META[category]
+              const Icon = meta.icon
               return (
-                <CommandGroup key={task} heading={label}>
+                <CommandGroup key={category} heading={meta.label}>
                   {items.map((model) => {
                     const active = value.includes(model.id)
                     return (
@@ -105,9 +99,9 @@ export function ModelPicker({ value, onChange }: ModelPickerProps) {
                         <div className="flex min-w-0 flex-1 flex-col">
                           <span className="truncate">{model.name}</span>
                           <span className="truncate text-xs text-muted-foreground">
-                            {model.source.kind === "hub"
-                              ? model.source.repo
-                              : `Local · ${model.source.folderName}`}{" "}
+                            {model.failLabels?.length
+                              ? `fails on ${model.failLabels.join(", ")}`
+                              : "failing labels: auto"}{" "}
                             · {model.dtype} · {model.device}
                           </span>
                         </div>
@@ -133,12 +127,30 @@ export function ModelPicker({ value, onChange }: ModelPickerProps) {
                 }}
               >
                 <PlusIcon />
-                Add or import a model…
+                Add or import a verification model…
               </CommandItem>
             </CommandGroup>
           </CommandList>
         </Command>
       </PopoverContent>
     </Popover>
+  )
+}
+
+/** Compact summary of the selected detectors, grouped by category. */
+export function CheckSummary({ ids }: { ids: string[] }) {
+  const models = useModels().filter((m) => ids.includes(m.id))
+  return (
+    <div className="flex flex-wrap justify-center gap-1.5">
+      {models.map((m) => {
+        const Icon = CATEGORY_META[categoryOf(m)].icon
+        return (
+          <Badge key={m.id} variant="secondary" className="gap-1">
+            <Icon />
+            {m.name}
+          </Badge>
+        )
+      })}
+    </div>
   )
 }

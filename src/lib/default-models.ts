@@ -15,10 +15,12 @@ const ALL: ModelConfig["availableDtypes"] = [
 export const DEFAULT_MODELS: ModelConfig[] = [
   {
     id: "falconsai-nsfw-int8",
-    name: "Falconsai NSFW (int8)",
+    name: "Falconsai NSFW",
     description:
       "Falconsai/nsfw_image_detection ViT exported to ONNX by onnx-community. Labels: normal, nsfw.",
     task: "image-classification",
+    category: "safety",
+    failLabels: ["nsfw"],
     source: { kind: "hub", repo: "onnx-community/nsfw_image_detection-ONNX" },
     dtype: "int8",
     device: "wasm",
@@ -28,9 +30,11 @@ export const DEFAULT_MODELS: ModelConfig[] = [
   },
   {
     id: "adamcodd-vit-nsfw-int8",
-    name: "AdamCodd ViT NSFW (int8)",
+    name: "AdamCodd ViT NSFW",
     description: "AdamCodd/vit-base-nsfw-detector. Labels: sfw, nsfw.",
     task: "image-classification",
+    category: "safety",
+    failLabels: ["nsfw"],
     source: { kind: "hub", repo: "AdamCodd/vit-base-nsfw-detector" },
     dtype: "int8",
     device: "wasm",
@@ -39,33 +43,41 @@ export const DEFAULT_MODELS: ModelConfig[] = [
     createdAt: 1,
   },
   {
-    id: "toxic-bert-int8",
-    name: "Toxic BERT (int8)",
-    description: "Xenova/toxic-bert multi-label toxicity text classifier.",
-    task: "text-classification",
-    source: { kind: "hub", repo: "Xenova/toxic-bert" },
-    dtype: "int8",
-    device: "wasm",
-    topK: 6,
-    availableDtypes: ALL,
-    createdAt: 2,
-  },
-  {
-    id: "sst2-sentiment-int8",
-    name: "DistilBERT SST-2 sentiment (int8)",
+    id: "smogy-ai-image-int8",
+    name: "SMOGY AI-image detector",
     description:
-      "Xenova/distilbert-base-uncased-finetuned-sst-2-english. Labels: POSITIVE, NEGATIVE.",
-    task: "text-classification",
+      "Swin classifier for AI-generated images. Labels: artificial, human.",
+    task: "image-classification",
+    category: "authenticity",
+    failLabels: ["artificial"],
     source: {
       kind: "hub",
-      repo: "Xenova/distilbert-base-uncased-finetuned-sst-2-english",
+      repo: "onnx-community/SMOGY-Ai-images-detector-ONNX",
     },
     dtype: "int8",
     device: "wasm",
-    topK: 2,
+    topK: 5,
     availableDtypes: ALL,
-    createdAt: 3,
+    createdAt: 4,
+  },
+  {
+    id: "deepfake-detector-v2-int8",
+    name: "Deepfake detector v2",
+    description:
+      "ViT face-manipulation detector (prithivMLmods). Labels: Realism, Deepfake.",
+    task: "image-classification",
+    category: "authenticity",
+    failLabels: ["Deepfake"],
+    source: {
+      kind: "hub",
+      repo: "onnx-community/Deep-Fake-Detector-v2-Model-ONNX",
+    },
+    dtype: "int8",
+    device: "wasm",
+    topK: 5,
+    availableDtypes: ALL,
+    createdAt: 5,
   },
 ]
 
-export const DEFAULT_MODEL_ID = DEFAULT_MODELS[0].id
+export const DEFAULT_MODEL_IDS = ["falconsai-nsfw-int8", "smogy-ai-image-int8"]

@@ -1,26 +1,27 @@
 import { describe, expect, it } from "vitest"
 
-import { parseTextDataset } from "@/lib/batch-input"
+import { imageItems } from "@/lib/batch-input"
 
-describe("parseTextDataset", () => {
-  it("reads one sample per line from plain text", () => {
-    const items = parseTextDataset("x.txt", "hello\n\n  world  \n")
-    expect(items.map((i) => i.input)).toEqual([
-      { kind: "text", text: "hello" },
-      { kind: "text", text: "world" },
+const file = (name: string, type: string, path = "") => {
+  const f = new File([new Uint8Array([0])], name, { type })
+  Object.defineProperty(f, "webkitRelativePath", { value: path })
+  return f
+}
+
+describe("imageItems", () => {
+  it("keeps images (by type or extension), sorted by their folder path", () => {
+    const items = imageItems([
+      file("b.jpg", "image/jpeg", "dataset/nsfw/b.jpg"),
+      file("notes.txt", "text/plain", "dataset/notes.txt"),
+      file("a.webp", "", "dataset/normal/a.webp"),
     ])
-  })
-
-  it("reads text + label from JSONL and skips bad rows", () => {
-    const items = parseTextDataset(
-      "x.jsonl",
-      '{"text":"you are great","label":"non-toxic"}\nnot json\n{"label":"x"}\n{"text":"ugh"}'
-    )
-    expect(items).toHaveLength(2)
-    expect(items[0]).toMatchObject({
-      label: "non-toxic",
-      input: { text: "you are great" },
+    expect(items.map((i) => i.name)).toEqual([
+      "dataset/normal/a.webp",
+      "dataset/nsfw/b.jpg",
+    ])
+    expect(items[0].input).toMatchObject({
+      kind: "image",
+      name: "dataset/normal/a.webp",
     })
-    expect(items[1].label).toBeUndefined()
   })
 })

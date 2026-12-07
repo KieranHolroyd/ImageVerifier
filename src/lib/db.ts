@@ -16,6 +16,7 @@ export class ClassifierDB extends Dexie {
   messages!: EntityTable<Message, "id">
   modelFiles!: EntityTable<ModelFile, "key">
 
+  // The database keeps its pre-rename name so existing history survives.
   constructor(name = "openwebui-classifier") {
     super(name)
     this.version(1).stores({
@@ -24,6 +25,39 @@ export class ClassifierDB extends Dexie {
       messages: "id, chatId, [chatId+createdAt]",
       modelFiles: "key, modelId",
     })
+    // v2: image verification only. Text models and text messages are dropped,
+    // seeded models gain categories/failing labels, new seeds are added.
+    this.version(2)
+      .stores({})
+      .upgrade(async (tx) => {
+        const models = tx.table("models")
+        await models
+          .filter((m: { task: string }) => m.task !== "image-classification")
+          .delete()
+        for (const seed of DEFAULT_MODELS) {
+          const existing = await models.get(seed.id)
+          if (existing)
+            await models.update(seed.id, {
+              name: seed.name,
+              category: seed.category,
+              failLabels: seed.failLabels,
+            })
+          else await models.add(seed)
+        }
+        await tx
+          .table("messages")
+          .filter((m: { input: { kind: string } }) => m.input.kind !== "image")
+          .delete()
+        const imageModels = new Set(
+          (await models.toArray()).map((m: ModelConfig) => m.id)
+        )
+        await tx
+          .table("chats")
+          .toCollection()
+          .modify((chat: Chat) => {
+            chat.modelIds = chat.modelIds.filter((id) => imageModels.has(id))
+          })
+      })
     this.on("populate", (tx) => {
       tx.table("models").bulkAdd(DEFAULT_MODELS)
     })
@@ -34,15 +68,16 @@ export const db = new ClassifierDB()
 
 export const newId = () => crypto.randomUUID()
 
+export const UNTITLED = "New verification"
+
 export function titleFor(input: MessageInput): string {
-  const raw = input.kind === "text" ? input.text : input.name
-  const oneLine = raw.replace(/\s+/g, " ").trim()
+  const oneLine = input.name.replace(/\s+/g, " ").trim()
   return oneLine.length > 48
     ? `${oneLine.slice(0, 47).trimEnd()}…`
-    : oneLine || "New chat"
+    : oneLine || UNTITLED
 }
 
-export async function createChat(modelIds: string[], title = "New chat") {
+export async function createChat(modelIds: string[], title = UNTITLED) {
   const now = Date.now()
   const chat: Chat = {
     id: newId(),
@@ -84,11 +119,45 @@ export async function addMessage(
     if (chat) {
       await db.chats.update(chatId, {
         updatedAt: message.createdAt,
-        title: chat.title === "New chat" ? titleFor(input) : chat.title,
+        title: chat.title === UNTITLED ? titleFor(input) : chat.title,
       })
     }
   })
   return message
+}
+
+/** Discard a message's results and queue the given detectors from scratch. */
+export async function resetResults(messageId: string, models: ModelConfig[]) {
+  await db.messages.update(messageId, {
+    results: models.map((m): RunResult => ({
+      modelId: m.id,
+      modelName: m.name,
+      status: "pending",
+    })),
+  })
+}
+
+/** Queue detectors that haven't run on a message yet. */
+export async function addPendingResults(
+  messageId: string,
+  models: ModelConfig[]
+) {
+  await db.transaction("rw", db.messages, async () => {
+    const message = await db.messages.get(messageId)
+    if (!message) return
+    const have = new Set(message.results.map((r) => r.modelId))
+    const added = models
+      .filter((m) => !have.has(m.id))
+      .map((m): RunResult => ({
+        modelId: m.id,
+        modelName: m.name,
+        status: "pending",
+      }))
+    if (added.length)
+      await db.messages.update(messageId, {
+        results: [...message.results, ...added],
+      })
+  })
 }
 
 export async function updateResult(

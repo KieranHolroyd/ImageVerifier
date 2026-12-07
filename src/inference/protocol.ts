@@ -3,8 +3,14 @@ import type {
   ModelConfig,
   ModelDevice,
   ModelDtype,
+  ModelRuntime,
   ModelTask,
 } from "@/lib/types"
+
+export const runtimeOf = (
+  model: Pick<ModelConfig, "runtime" | "source">
+): ModelRuntime =>
+  model.source.kind === "api" ? "api" : (model.runtime ?? "onnx")
 
 /** Path prefix that the worker serves from IndexedDB instead of the network. */
 export const LOCAL_MODEL_PREFIX = "/__local_models__/"
@@ -23,8 +29,10 @@ export interface WorkerModelSpec {
   topK: number
 }
 
-export type WorkerInput =
-  { kind: "image"; blob: Blob } | { kind: "text"; text: string }
+export interface WorkerInput {
+  kind: "image"
+  blob: Blob
+}
 
 export interface ClassifyOutput {
   labels: LabelScore[]
@@ -78,6 +86,31 @@ export function specFor(model: ModelConfig): WorkerModelSpec {
     dtype: model.dtype,
     device: model.device,
     topK: model.topK,
+  }
+}
+
+/**
+ * Identifies one loaded model instance (and its load status): the same model
+ * with another dtype/device/runtime is a different key.
+ */
+export function modelKey(model: ModelConfig): string {
+  switch (runtimeOf(model)) {
+    case "api":
+      return `api|${model.id}`
+    case "python": {
+      const src = model.source as { repo?: string; revision?: string }
+      return [
+        "py",
+        model.id,
+        src.repo,
+        src.revision ?? "main",
+        model.dtype,
+        model.device,
+        model.trustRemoteCode ? "code" : "",
+      ].join("|")
+    }
+    default:
+      return specFor(model).key
   }
 }
 

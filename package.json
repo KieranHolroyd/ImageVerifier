@@ -1,10 +1,31 @@
 {
-  "name": "openwebui-classifier",
+  "name": "image-verifier",
   "private": true,
-  "version": "0.0.1",
-  "description": "OpenWebUI-style playground for testing local ONNX classifier models in the browser or Electron",
-  "author": "openwebui-classifier contributors",
+  "version": "0.1.0",
+  "description": "Verify images with on-device AI detectors (NSFW, violence, AI-generated, deepfake) and external moderation APIs, in the browser or as a desktop app",
+  "author": "Kieran Holroyd",
+  "license": "MIT",
+  "homepage": "https://github.com/KieranHolroyd/openwebui-classifier#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KieranHolroyd/openwebui-classifier.git"
+  },
+  "bugs": {
+    "url": "https://github.com/KieranHolroyd/openwebui-classifier/issues"
+  },
+  "keywords": [
+    "image-verification",
+    "content-moderation",
+    "nsfw-detection",
+    "ai-image-detection",
+    "deepfake-detection",
+    "onnx",
+    "transformers-js",
+    "webgpu",
+    "electron"
+  ],
   "main": "dist-electron/main.cjs",
+  "desktopName": "image-verifier.desktop",
   "type": "module",
   "scripts": {
     "dev": "vite",
