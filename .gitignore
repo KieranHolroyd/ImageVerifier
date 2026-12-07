@@ -22,3 +22,14 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Build output
+dist-electron
+release
+
+# Playwright
+test-results
+playwright-report
+
+# Packaging
+builder-debug.yml

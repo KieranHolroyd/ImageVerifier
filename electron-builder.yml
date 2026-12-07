@@ -1,0 +1,29 @@
+appId: dev.openwebui-classifier.app
+productName: Classifier UI
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+  # Everything the renderer needs is bundled by Vite; ship no node_modules.
+  - "!node_modules/**/*"
+asar: true
+# No native modules ship with the app, so skip @electron/rebuild.
+npmRebuild: false
+artifactName: "${productName}-${version}-${os}-${arch}.${ext}"
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  category: public.app-category.developer-tools
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+  category: Development
+publish: null

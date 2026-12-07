@@ -6,7 +6,8 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  // shadcn registry code and generated files are vendored as-is.
+  globalIgnores(['dist', 'dist-electron', 'release', 'src/components/ui', 'src/hooks/use-mobile.ts', 'src/routeTree.gen.ts']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
