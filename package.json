@@ -50,7 +50,7 @@
     "@playwright/test": "^1.65.2",
     "@tanstack/react-router-devtools": "^1.167.5",
     "@tanstack/router-plugin": "^1.170.1",
-    "@types/node": "^24",
+    "@types/node": "^26",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6",
