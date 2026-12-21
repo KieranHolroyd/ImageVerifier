@@ -47,7 +47,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10",
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.1",
     "@tanstack/react-router-devtools": "^1.167.5",
     "@tanstack/router-plugin": "^1.170.1",
     "@types/node": "^24",
@@ -62,9 +62,9 @@
     "eslint-plugin-react-refresh": "^0.5.7",
     "fake-indexeddb": "^6.2.9",
     "globals": "^17",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.3",
     "prettier-plugin-tailwindcss": "^0.8.1",
-    "typescript": "~6.0.2",
+    "typescript": "~7.1.2",
     "typescript-eslint": "^8",
     "vite": "^8",
     "vitest": "^5.1.2"
